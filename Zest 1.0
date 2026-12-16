@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ZEST (.zs) Official Studio</title>
+<style>
+  body { background:#0b0e14; color:#e2e8f0; font-family:sans-serif; margin:0; display:flex; flex-direction:column; height:100vh; }
+  header { background:#161c2c; padding:12px 20px; border-bottom:1px solid #232d45; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  h1 { margin:0; font-size:18px; color:#38bdf8; }
+  button { background:#1e293b; color:#fff; border:1px solid #334155; padding:6px 12px; border-radius:5px; cursor:pointer; font-weight:bold; }
+  button.run { background:#38bdf8; color:#000; border:none; }
+  .main { display:flex; flex:1; overflow:hidden; }
+  .box { flex:1; display:flex; flex-direction:column; border-right:1px solid #232d45; }
+  .title { background:#111622; padding:8px 14px; font-size:12px; color:#94a3b8; font-weight:bold; border-bottom:1px solid #232d45; }
+  textarea, pre { flex:1; margin:0; padding:14px; background:#0b0e14; color:#f8fafc; font-family:monospace; font-size:14px; line-height:1.6; border:none; outline:none; overflow:auto; resize:none; }
+  pre.py { color:#a5b4fc; background:#080a0f; }
+  pre.out { color:#4ade80; background:#080a0f; }
+  .bar { background:#161c2c; padding:8px 20px; font-size:13px; color:#4ade80; border-top:1px solid #232d45; font-weight:bold; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ ZEST (.zs) Standard v1.0</h1>
+  <div>
+    <button onclick="setEx(0)">1. Logic & Loop</button>
+    <button onclick="setEx(1)">2. Schema Data (#)</button>
+    <button onclick="setEx(2)">3. One-Liner</button>
+    <button onclick="toZestJson()">⇄ Compress JSON</button>
+    <button class="run" onclick="run()">▶ Run</button>
+  </div>
+</header>
+<div class="main">
+  <div class="box"><div class="title">ZEST CODE (.zs)</div><textarea id="ed" oninput="run()"></textarea></div>
+  <div class="box"><div class="title">TRANSPILED PYTHON</div><pre class="py" id="py"></pre></div>
+  <div class="box"><div class="title">LIVE OUTPUT</div><pre class="out" id="out"></pre></div>
+</div>
+<div class="bar" id="stat">Ready</div>
+
+<script>
+const EX = [
+  '~total 0~\n\nfn calc(n) stt\n  for i in r(n) stt\n    ? i % 2 == 0 stt\n      ~total total + i~\n    end\n  end\n  -> total\nend\n\n~res calc(12)~\n> "Result:" res',
+  '~app "SmartHub"~\n~online +~\n\n#devices(id,room,temp,active)[\n  D1, Living, 23.5, +;\n  D2, Bed, 21.0, -;\n  D3, Kitchen, 24.2, +\n]\n\n> "Devices:" len(devices)\n> "Room 1:" devices[0]["room"]',
+  '~x 10~ ~y 25~ fn boost(a,b) stt -> (a+b)*2 end > "Fast:" boost(x,y)'
+];
+
+function setEx(i) { document.getElementById('ed').value = EX[i]; run(); }
+
+function toZestJson() {
+  const raw = prompt('Paste JSON:', '{"app":"ZEST","ok":true,"items":[{"id":1,"v":"A"},{"id":2,"v":"B"}]}');
+  if (!raw) return;
+  try {
+    const o = JSON.parse(raw), res = [];
+    for (const [k, v] of Object.entries(o)) {
+      if (Array.isArray(v) && v[0] && typeof v[0] === 'object') {
+        const cols = Object.keys(v[0]);
+        const rows = v.map(r => cols.map(c => r[c] === true ? '+' : r[c] === false ? '-' : r[c]).join(', ')).join(';\n  ');
+        res.push('#' + k + '(' + cols.join(',') + ')[\n  ' + rows + '\n]');
+      } else {
+        res.push('~' + k + ' ' + (v === true ? '+' : v === false ? '-' : JSON.stringify(v)) + '~');
+      }
+    }
+    document.getElementById('ed').value = res.join('\n');
+    run();
+  } catch (e) { alert('Invalid JSON'); }
+}
+
+function parseCapsule(s) {
+  s = s.trim();
+  if (s.length > 1 && !/[a-zA-Z_]/.test(s[1])) return [s[0], s.slice(1).trim()];
+  const i = s.search(/\s/);
+  return i === -1 ? [s, 'None'] : [s.slice(0, i), s.slice(i + 1).trim()];
+}
+
+function run() {
+  const src = document.getElementById('ed').value;
+  let py = src.replace(/#([a-zA-Z0-9_]+)\(([^)]+)\)\[([\s\S]*?)\]/g, (_, name, cols, body) => {
+    const cs = cols.split(',').map(x => x.trim());
+    const arr = body.split(';').map(x => x.trim()).filter(Boolean).map(row => {
+      const vs = row.split(',').map(x => x.trim()), obj = {};
+      cs.forEach((c, idx) => {
+        let v = vs[idx];
+        obj[c] = v === '+' ? true : v === '-' ? false : (!isNaN(Number(v)) ? Number(v) : v);
+      });
+      return obj;
+    });
+    return name + ' = ' + JSON.stringify(arr).replace(/true/g,'True').replace(/false/g,'False');
+  });
+
+  py = py.replace(/\bstt\b/g, ' stt\n').replace(/\bend\b/g, '\nend\n').replace(/~([^~]+)~/g, (_, inner) => {
+    let [k, v] = parseCapsule(inner);
+    if (v === '+') v = 'True';
+    if (v === '-') v = 'False';
+    return '\n' + k + ' = ' + v + '\n';
+  });
+
+  let ind = 0, outLines = [];
+  for (let l of py.split('\n').map(x => x.trim()).filter(Boolean)) {
+    if (l === 'end') { ind = Math.max(0, ind - 1); continue; }
+    let open = l.endsWith(' stt');
+    if (open) l = l.slice(0, -4).trim();
+    l = l.replace(/^fn\s+/, 'def ').replace(/^\?\s+/, 'if ').replace(/^->\s*/, 'return ')
+         .replace(/^>\s*(.+)$/, (_, a) => 'print(' + a.replace(/"\s+/, '", ') + ')')
+         .replace(/\br\(/g, 'range(');
+    outLines.push('    '.repeat(ind) + l + (open ? ':' : ''));
+    if (open) ind++;
+  }
+  const finalPy = outLines.join('\n');
+  document.getElementById('py').textContent = finalPy;
+
+  const logs = [];
+  const print = (...a) => logs.push(a.map(x => typeof x === 'object' ? JSON.stringify(x) : x).join(' '));
+  const r = n => Array.from({length: n}, (_, i) => i);
+  const len = x => x.length;
+
+  try {
+    let js = src.replace(/#([a-zA-Z0-9_]+)\(([^)]+)\)\[([\s\S]*?)\]/g, (_, name, cols, body) => {
+      const cs = cols.split(',').map(x => x.trim());
+      const arr = body.split(';').map(x => x.trim()).filter(Boolean).map(row => {
+        const vs = row.split(',').map(x => x.trim()), obj = {};
+        cs.forEach((c, idx) => {
+          let v = vs[idx];
+          obj[c] = v === '+' ? true : v === '-' ? false : (!isNaN(Number(v)) ? Number(v) : v);
+        });
+        return obj;
+      });
+      return ';var ' + name + '=' + JSON.stringify(arr) + ';';
+    });
+    js = js.replace(/~([^~]+)~/g, (_, inner) => {
+      let [k, v] = parseCapsule(inner);
+      if (v === '+') v = 'true';
+      if (v === '-') v = 'false';
+      return ';var ' + k + '=' + v + ';';
+    });
+    js = js.replace(/\bfn\s+([a-zA-Z0-9_]+\([^)]*\))\s*stt/g, 'function $1{')
+           .replace(/\bfor\s+([a-zA-Z0-9_]+)\s+in\s+([^\s]+)\s*stt/g, 'for(let $1 of $2){')
+           .replace(/\?\s*(.+?)\s*stt/g, 'if($1){')
+           .replace(/\bend\b/g, '}')
+           .replace(/->\s*([^\n;}]+)/g, 'return $1;')
+           .replace(/(?:^|\n|;|\{)\s*>\s*([^\n;}]+)/g, (_, a) => ';print(' + a.replace(/"\s+/, '", ') + ');');
+    new Function('print', 'r', 'len', js)(print, r, len);
+    document.getElementById('out').style.color = '#4ade80';
+    document.getElementById('out').textContent = logs.join('\n') || 'Done';
+  } catch (e) {
+    document.getElementById('out').style.color = '#f87171';
+    document.getElementById('out').textContent = 'Error: ' + e.message;
+  }
+
+  const saved = finalPy.length ? Math.max(0, Math.round((1 - src.length / finalPy.length) * 100)) : 0;
+  document.getElementById('stat').textContent = 'ZEST: ' + src.length + ' chars | Python/JSON: ' + finalPy.length + ' chars | Saved: ' + saved + '%';
+}
+setEx(0);
+</script>
+</body>
+</html>
